@@ -1,0 +1,40 @@
+# Builds "BDGS Launcher.exe" from the source in "BDGS Launcher/" on GitHub's own Windows machine,
+# so anyone can see the .exe comes from this exact source (needed for free code signing by SignPath).
+name: Build BDGS Launcher
+
+on:
+  push:
+    paths:
+      - 'BDGS Launcher/**'
+      - '.github/workflows/build-launcher.yml'
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Compile with the C# compiler that comes with Visual Studio
+        shell: pwsh
+        working-directory: 'BDGS Launcher'
+        run: |
+          $vswhere = "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe"
+          $csc = & $vswhere -latest -products * -find 'MSBuild\**\Roslyn\csc.exe' | Select-Object -First 1
+          if (-not $csc) { throw 'csc.exe not found' }
+          Write-Host "Compiler: $csc"
+          New-Item -ItemType Directory -Force -Path out | Out-Null
+          & $csc -nologo -target:winexe -platform:anycpu -optimize+ -win32icon:bdgs.ico `
+            -resource:bdgs.ico,bdgs.ico -resource:bdgs_logo.png,bdgs_logo.png `
+            -r:System.dll -r:System.Core.dll -r:System.Windows.Forms.dll -r:System.Drawing.dll `
+            "-out:out\BDGS Launcher.exe" BDGSLauncher.cs
+          if ($LASTEXITCODE -ne 0) { throw "compile failed ($LASTEXITCODE)" }
+          $h = (Get-FileHash 'out\BDGS Launcher.exe' -Algorithm SHA256).Hash.ToLower()
+          "### BDGS Launcher.exe`nSHA-256: ``$h``" | Out-File -Append $env:GITHUB_STEP_SUMMARY
+
+      - name: Keep the built .exe
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDGS-Launcher
+          path: 'BDGS Launcher/out/BDGS Launcher.exe'
+          if-no-files-found: error
